@@ -196,8 +196,12 @@ bool gdn_run(const GdnShape& s, const GdnWeights& w, const GdnState& st, GdnScra
     // window kernels, as on HIP.  STRATA_Q4_NO_CHUNK=1 forces that path on any card (A/B)
     static const bool no_chunk = [] {
         if (std::getenv("STRATA_Q4_NO_CHUNK") != nullptr) return true;
-        int dev = 0, major = 0;
-        if (cudaGetDevice(&dev) == cudaSuccess && cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess) return major < 7;
+        int dev = 0, major = 0, optin = 0;
+        if (cudaGetDevice(&dev) == cudaSuccess && cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess) {
+            if (major < 7) return true;
+            // Turing (sm_75) opts in at most 64 KiB per block, short of gdn_chunk kkt's 2*64*(S+1)*4 bytes (prefill/gdn_chunk.cu): same "gdn_chunk kkt: invalid argument" as Pascal -> window path
+            if (cudaDeviceGetAttribute(&optin, cudaDevAttrMaxSharedMemoryPerBlockOptin, dev) == cudaSuccess && optin < 2 * 64 * (S + 1) * (int) sizeof(float)) return true;
+        }
         return false;
     }();
     const int T64 = no_chunk ? 0 : N / 64 * 64;
