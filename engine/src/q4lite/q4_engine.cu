@@ -5,6 +5,7 @@
 #include "q4_glue.hpp"
 #include "q4_mixers.hpp"
 #include "q4_loop.hpp"
+#include "q4_lora.hpp"
 #include "q4_hc.hpp"
 #include "q4_moe.hpp"
 #include "q4_router.hpp"
@@ -397,6 +398,8 @@ bool Q4Engine::loop_loaded() const { return p_->loop != nullptr; }
 
 void Q4Engine::set_graphs(bool on) { if (p_) p_->graphs = on && p_->graphs; }
 
+void Q4Engine::set_lora(bool on) { if (m_ && m_->lora.loaded()) m_->lora.set_on(on); }
+
 void Q4Engine::reset() {
     Impl& I = *p_;
     pos_ = 0;
@@ -588,15 +591,19 @@ bool Q4Engine::forward(const int* ids, int N, int n_logits, std::vector<float>* 
     };
     auto f_final = [&](cudaStream_t st) {
         f_hc_read(m_->mixer, false, st);
+        const float* head_in = nullptr;   // the head's input in the model's basis (before the FWHT-128 domain the packed head reads): what --lora's A reads
         if (n_logits > 0 && I.seg) {   // the last row of each segment that wants logits
             for (int j = 0; j < n_logits; ++j) cudaMemcpyAsync(I.xr + static_cast<size_t>(j) * D, I.x + static_cast<size_t>(I.sg_lrow[j]) * D, static_cast<size_t>(D) * sizeof(float), cudaMemcpyDeviceToDevice, st);
             L::fwht128(I.xr, I.xlast, n_logits, D, st);
             gemv_dense(m_->head, I.xlast, n_logits, I.lg, c.V, st);
+            head_in = I.xr;
         } else if (n_logits > 0) {
             const float* xl = I.x + static_cast<size_t>(N - n_logits) * D;
             L::fwht128(xl, I.xlast, n_logits, D, st);
             gemv_dense(m_->head, I.xlast, n_logits, I.lg, c.V, st);
+            head_in = xl;
         }
+        if (head_in != nullptr && m_->lora.loaded()) lora_apply(m_->lora, head_in, I.lg, c.V, c.V, n_logits, st);   // --lora: the logits get s B (A x) before the pick
     };
     // PLE: host hash + SSD gather + upload (eager), then kernels
     auto e_ple_gather = [&](bool& ok) {

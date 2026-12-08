@@ -6,6 +6,7 @@
 #include "q4_glue.hpp"
 #include "q4_moe.hpp"
 #include "q4_spec.hpp"
+#include "q4_lora.hpp"
 #include "ling32_kernels.hpp"
 
 #include <algorithm>
@@ -486,10 +487,12 @@ bool Q4Mtp::Impl::body(int n, const float* d_R, const int* ids_dev, int mode, in
         } else if (head_rows > 0 && head_rows < c.V && tgt->head.qp && tgt->head.ep) {
             // draft head over the first head_rows token ids only (the packed S8_K rows are contiguous): the lm_head read is the biggest part of a drafter pass
             gpu::gemv_s8_split(tgt->head.qp, tgt->head.ep, head_rows, tgt->head.cols, xlast, 1, lg, head_rows, s);
+            if (tgt->lora.loaded()) lora_apply(tgt->lora, x, lg, head_rows, head_rows, 1, s);   // --lora: the drafts follow the adapted head
             if (conf_dst) gpu::top1_prob(lg, head_rows, conf_dst, s);
             gpu::argmax_rows_q4(lg, 1, head_rows, d_tok_out, 2048, s);
         } else {
             gemv_dense(tgt->head, xlast, 1, lg, c.V, s);
+            if (tgt->lora.loaded()) lora_apply(tgt->lora, x, lg, c.V, c.V, 1, s);   // --lora
             if (conf_dst) gpu::top1_prob(lg, c.V, conf_dst, s);
             gpu::argmax_rows_q4(lg, 1, c.V, d_tok_out, 2048, s);
         }

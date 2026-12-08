@@ -65,6 +65,7 @@ inline int q4_serve_batch(Q4Engine& E, const ServeCfg& cfg) {
         std::string perr;
         in.stop.store(false);
         if (!parse_gen(gline, q, perr)) { proto("ERR %s", perr.c_str()); return 0; }
+        E.set_lora(q.lora);   // the last request admitted wins: a batch runs the adapters of whichever asked last
         const double t_pic0 = now_s();
         MmPrompt mp;
         const int pr = pictures_prepare(E, cfg, q, mp);   // pictures: encoded here, the run expanded, the M-RoPE table built (a single request only: the table is the engine's one)
@@ -174,6 +175,7 @@ inline int q4_serve_batch(Q4Engine& E, const ServeCfg& cfg) {
         GenReq q;
         std::string perr;
         if (!parse_gen((co ? "GEN 1" : "GEN") + bline.substr(p2), q, perr)) { proto("ERR %s", perr.c_str()); return; }
+        E.set_lora(q.lora);
         if (k < 0 || k >= S || sl[k].st != St::Idle) { proto(co ? "ERR BCO: no such free slot" : "ERR BGEN: no such free slot"); return; }
         if (q.has_image) { proto("ERR image: a picture request runs as a single request (GEN) while no other request is running"); return; }
         if (mm_dirty) {   // the last single request was a picture: the identity table back, and slot 0 starts over (its cells were rotated by the picture's positions)

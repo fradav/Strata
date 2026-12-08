@@ -10,6 +10,7 @@
 #include "q4_gemv.hpp"          // DevMat, ExpertDesc (src/ling32, included, not edited)
 #include "q4_prefill.hpp"       // dense_gemm: the tensor-core path of prefill batches
 #include "strata/q4lite/q4_file.hpp"
+#include "q4_lora.hpp"          // LoraHead: the output.weight adapters of --lora (issue #8232)
 
 #include <cuda_runtime.h>
 
@@ -138,6 +139,7 @@ public:
     Q4Cfg cfg;
     std::vector<Layer> layers;
     DevMat embed, head;              // S8_K [V, D]
+    LoraHead lora;                     // --lora: the output.weight adapters, stacked (q4_lora.hpp); none by default
     const uint8_t* h_embed = nullptr;   // embed_on_host: pinned S8_K bytes
     HcWeights mixer;                 // final hyper_connection_mixer (no inject)
     const uint8_t* d_sec4 = nullptr;

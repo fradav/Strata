@@ -65,6 +65,7 @@ struct Opts {
     int lookup = 0, lookup_max_t = 16, num_digit0 = -1;   // --lookup N (suffix lookup min match, 0 = off), --lookup-max-t T, --num-draft DIGIT0 (numeric progression drafter)
     std::string loop_file, loop_coda = "auto";   // the owner's Loop (--loop N --loop-file PATH [--loop-coda auto|universal|compact]); auto: compact on the Compact tier, universal otherwise
     int loop_passes = 0;
+    std::vector<std::pair<std::string, float>> lora_files;   // --lora FILE / --lora-scaled FILE:SCALE[,FILE:SCALE...]: the output.weight adapters of issue #8232
     // pictures (q4_vision.hpp): --vision Vision.strata; the weights go to the card at the first picture (a picture that does not fit is read by the CPU encoder)
     std::string vision, vision_device = "auto", encode_image;   // --vision FILE, --vision-device auto|gpu|cpu, --encode-image PICTURE --out FILE (SVE1 record, the reader's own output: the gate against strata-vision)
     long long vision_max_pixels = 0;    // --vision-max-pixels N (the default budget is 1024 picture tokens = 1,048,576 pixels)
@@ -145,6 +146,18 @@ bool parse_args(int argc, char** argv, Opts& o) {
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : ""; };
         if (a == "--model" || a == "--native") o.model = next();
         else if (a == "--ple-gguf") o.ple = next();
+        else if (a == "--lora") o.lora_files.push_back({next(), 1.0f});
+        else if (a == "--lora-scaled") {   // FILE:SCALE[,FILE:SCALE...]: several adapters stack, their ranks adding
+            std::stringstream list(next());
+            std::string item;
+            while (std::getline(list, item, ',')) {
+                if (item.empty()) continue;
+                const size_t colon = item.rfind(':');
+                const std::string one = colon == std::string::npos ? item : item.substr(0, colon);
+                const float sc = colon == std::string::npos ? 1.0f : static_cast<float>(std::atof(item.c_str() + colon + 1));
+                o.lora_files.push_back({one, sc});
+            }
+        }
         else if (a == "--serve") o.serve = true;
         else if (a == "--chunk") { o.max_tokens = std::atoi(next()); o.chunk_set = true; }
         else if (a == "--max-context") o.max_ctx = std::atoi(next());
@@ -298,9 +311,9 @@ int main(int argc, char** argv) {
     }
 #endif
     if (o.version) { std::printf("strata-q4-lite %s\n", Q4LITE_VERSION); return 0; }
-    if (o.features) { std::printf("features vision=1 mtp=1 loop=1 parallel=1 serve=1 version=%s\n", Q4LITE_VERSION); return 0; }
+    if (o.features) { std::printf("features vision=1 mtp=1 loop=1 parallel=1 serve=1 lora=1 version=%s\n", Q4LITE_VERSION); return 0; }
     if (!o.encode_image.empty()) return encode_image_mode(o);
-    if (o.model.empty()) { std::fprintf(stderr, "usage: strata-q4-lite --model FILE.strata [--ple-gguf PLE.gguf] (--ids ... | --jobs ... --out DIR | --info)\n"); return 2; }
+    if (o.model.empty()) { std::fprintf(stderr, "usage: strata-q4-lite --model FILE.strata [--ple-gguf PLE.gguf] [--lora ADAPTER.gguf] (--ids ... | --jobs ... --out DIR | --info)\n"); return 2; }
     if (o.serve) {   // only protocol lines on stdout: keep a dup of it for them, point the process's own stdout (reports) at stderr
         std::fflush(stdout);
 #ifdef _WIN32
@@ -406,6 +419,12 @@ int main(int argc, char** argv) {
     }
     lo.embed_on_host = o.embed_host == 1 || (o.embed_host < 0 && total0 < (20ull << 30));   // 12 GB cards: the 520 MB embedding table stays in pinned host memory (one row copy per token)
     if (!model.load(f, lo, err)) { std::fprintf(stderr, "load: %s\n", err.c_str()); return 1; }
+    if (!o.lora_files.empty()) {   // the head adapters (issue #8232): they add to the logits, the base weights stay as they are
+        std::string lerr;
+        if (!load_lora_adapters(o.lora_files, model.cfg.D, model.cfg.V, model.lora, lerr)) { std::fprintf(stderr, "lora: %s\n", lerr.c_str()); return 1; }
+        std::printf("lora: %d adapter%s, rank %d on output.weight (%llu MiB)\n", model.lora.files,
+                    model.lora.files == 1 ? "" : "s", model.lora.rank, static_cast<unsigned long long>(model.lora.device_bytes() >> 20));
+    }
 
     strata::kernels::PleTable ple;
     if (!o.ple.empty()) {
@@ -617,8 +636,9 @@ int main(int argc, char** argv) {
             const double share = model.expert_bytes ? static_cast<double>(model.expert_host_bytes) / static_cast<double>(model.expert_bytes) : 0.0;
             const double mean_slab = model.expert_bytes ? static_cast<double>(model.expert_bytes) / (static_cast<double>(model.cfg.n_layers) * model.cfg.n_exp) : 0.0;
             sc.h2d_mb_per_tok = share * model.cfg.top_k * model.cfg.n_layers * mean_slab / 1048576.0;
-            char xb[160];
-            std::snprintf(xb, sizeof xb, " vram_experts=%d host_experts=%d embed_host=%d", model.experts_vram, model.experts_host, model.h_embed ? 1 : 0);
+            char xb[192];
+            std::snprintf(xb, sizeof xb, " vram_experts=%d host_experts=%d embed_host=%d lora=%d", model.experts_vram, model.experts_host,
+                          model.h_embed ? 1 : 0, model.lora.loaded() ? model.lora.rank : 0);
             sc.extra_info = xb;
         }
         if (!o.eos_csv.empty()) sc.eos = parse_ids(o.eos_csv);
