@@ -72,6 +72,44 @@ class Splice(unittest.TestCase):
         prompt = resident + RESULT
         self.assertIs(splice(prompt, resident), prompt)
 
+    def test_an_assistant_turn_the_client_dropped_is_put_back(self):
+        # a reply with no answer (thinking-only, or cut before it was written) is not sent back at all: the client's history
+        # goes from one user turn to the next while the engine holds the reply
+        first = [S, SYS] + w("effort high") + [E, NL, S, USR] + w("read it") + [E, NL]
+        resident = first + [S, A, T] + w("I should", " call read.") + [TE, E]
+        next_turn = [S, USR] + w("and now?") + [E, NL, S, A, T]
+        prompt = first + next_turn
+        self.assertEqual(splice(prompt, resident), resident + next_turn)
+        self.assertIn("the client had dropped", why(prompt, resident))
+
+    def test_a_dropped_turn_the_engine_cut_is_put_back_too(self):
+        first = [S, SYS] + w("effort high") + [E, NL, S, USR] + w("read it") + [E, NL]
+        resident = first + [S, A, T] + w("still thinking")                    # cut: it never reached <|im_end|>
+        next_turn = [S, USR] + w("and now?") + [E, NL, S, A, T]
+        prompt = first + next_turn
+        self.assertEqual(splice(prompt, resident), resident + next_turn)
+
+    def test_two_dropped_turns_are_both_put_back(self):
+        # the prompt grows with every turn put back: the length the loop compares against must grow with it
+        first = [S, SYS] + w("effort high") + [E, NL, S, USR] + w("read it") + [E, NL]
+        reply1 = [S, A, T] + w("I should", " call read.") + [TE, E, NL]
+        mid = [S, USR] + w("and now?") + [E, NL]
+        reply2 = [S, A, T] + w("and then") + [TE, E, NL]
+        resident = first + reply1 + mid + reply2
+        next_turn = [S, USR] + w("again?") + [E, NL, S, A, T]
+        prompt = first + mid + next_turn
+        self.assertEqual(splice(prompt, resident), resident + next_turn)
+        self.assertIn("2 of them one the client had dropped", why(prompt, resident))
+
+    def test_a_dropped_turn_only_joins_when_the_history_really_continues_it(self):
+        # the same shape, but the client's next turn is not the conversation's: the engine's reply is put back and the
+        # conversation is read from there (nothing else to join it to, so the prompt still extends what is held)
+        first = [S, SYS] + w("effort high") + [E, NL, S, USR] + w("read it") + [E, NL]
+        resident = first + [S, A, T] + w("I should", " call read.") + [TE, E, NL]
+        other = [S, USR] + w("something else") + [E, NL, S, A, T]
+        out = splice(first + other, resident)
+        self.assertEqual(out, resident + other)
+
     def test_every_earlier_turn_is_put_back_on_later_requests(self):
         reply2 = w("Now", " answer.") + [TE] + w("It is calc.py") + [E]
         resident = HEAD + REPLY + RESULT + reply2                    # the second request was spliced: it held the first reply's reasoning too

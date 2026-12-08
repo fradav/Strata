@@ -2415,6 +2415,8 @@ class StrataEngine:
                     if started is not None:
                         started()
                     phase = "solo"
+                    if getattr(self, "q4s_engine", False) is True and not embeddings:
+                        self.q4s_resident = (self.proc, list(prompt))   # strata-q4-lite: this leg feeds the engine from here (generate()'s held, on the batched path too)
                     self._ctl_mode, self._ctl_result, self._yielded = "solo", None, None
                     self._ctl_erred = False
                     def others():
@@ -2755,6 +2757,10 @@ class StrataEngine:
                 self.slot_busy, self.slot_claims, self.slot_held, self.slot_used, self.slot_live,
             )
             same = self.gen == born
+            if getattr(self, "q4s_engine", False) is True and not embeddings and same and self.proc is not None:
+                # strata-q4-lite: the engine holds this request's prompt and every token it made, wherever the request ran (a solo leg or a slot).
+                # (ids + out, not the last leg's prompt + its tokens: a leg that continues already holds the earlier ones.)
+                self.q4s_resident = (self.proc, list(ids) + list(out))
             if solo_leg is not None and same and solo_leg[2] == self.gen and slot != 0 and len(held):
                 # Inkling: slot 0 holds the solo leg's session: its prompt and every token fed (all but the last).  The next turn of
                 # this conversation (or its own continuation in a slot) finds it there; a short request that continues nothing is
@@ -6151,7 +6157,7 @@ class Service:
             kwargs = {**kwargs, "enable_thinking": ling32_dialect.wants_thinking(kwargs)}
         fetched = self._note_unreadable_tool_images(messages, cancel)
         ids = encoded_ids = self.encode_prompt(messages, tools, kwargs)
-        if getattr(self, "family", None) == "qwen4" and not images_of(messages):
+        if getattr(self, "family", None) == "qwen4":     # pictures too: the engine holds their tokens like any other, and splice_resident_why hands the prompt back unchanged when they do not line up
             ids = self._q4s_resume_ids(ids, kwargs, tools=with_history_tools(tools, req))
         if force and (not thinking_enabled(kwargs) or self.inkling):   # Inkling: the call opens the reply (no thinking pass to wait for)
             ids = ids + self.tok.encode(force, parse_special=True)
@@ -9288,7 +9294,7 @@ def make_handler(svc: Service):
             stop_strings(req)                                 # the same 400 as the request itself would get
             check_request_sampling(req)                       # ... likewise a sampling field of the wrong type
             ids = svc.encode_prompt(messages, tools, kw, store=False)
-            if getattr(svc, "family", None) == "qwen4" and not images_of(messages):     # the prompt the request itself would send (prepare): its prompt_tokens
+            if getattr(svc, "family", None) == "qwen4":     # the prompt the request itself would send (prepare): its prompt_tokens
                 ids = svc._q4s_resume_ids(ids, kw, note=False, tools=with_history_tools(tools, req))
             self._json(200, {"input_tokens": len(ids)})
 

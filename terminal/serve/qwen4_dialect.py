@@ -151,17 +151,22 @@ def splice_resident_why(prompt: list, resident: list, *, im_start: int, im_end: 
     The model writes a zero-argument call closed twice or a Python `False`; the client gets the call serve read from it and sends back the template's rendering of
     that (`false`), so the text differs while the calls do not.  The engine's own tokens go back, as for any matching turn; nothing of the client's text is used.
 
+    A client that gets an assistant turn with no answer (thinking-only, or cut before the answer was written) does not send that turn
+    back at all: its history goes from one user turn to the next while the engine holds the reply.  That turn goes back where it was,
+    too - the engine's own tokens, and the prompt extends what it holds instead of reading the conversation again.
+
     `why` says what was decided, in a few words, for the server's log line (where the two part, when they cannot be joined)."""
     if not resident or not prompt:
         return prompt, "nothing held"
     src, prompt = prompt, list(prompt)          # `prompt` changes only where a held user turn is moved back; `src` is what a refusal returns
-    i = j = run = turns = moved = by_calls = 0  # run: where the stretch the two share since the last turn put back starts (in `prompt`)
+    i = j = run = turns = moved = dropped = by_calls = 0  # run: where the stretch the two share since the last turn put back starts (in `prompt`)
     spliced = False
     n_p, n_r, head = len(prompt), len(resident), len(assistant)
     user = list(user) if user else None
 
     def done():
-        return (f"{turns} reply turn(s) put back" + (f" ({by_calls} matched by their tool calls)" if by_calls else "")
+        return (f"{turns + dropped} reply turn(s) put back" + (f" ({by_calls} matched by their tool calls)" if by_calls else "")
+                + (f", {dropped} of them one the client had dropped" if dropped else "")
                 + (f", {moved} user turn(s) the client moved kept where they were" if moved else ""))
 
     def moved_turn(s_p, s_r):                   # -> where the held user turn at s_r is in prompt[s_p:] (once, word for word), or None
@@ -206,6 +211,15 @@ def splice_resident_why(prompt: list, resident: list, *, im_start: int, im_end: 
             i, j, run, spliced = s_p + len(turn), s_r + len(turn), s_p + len(turn), True
             continue
         if prompt[s_p + 1:s_p + 1 + head] != list(assistant) or resident[s_r + 1:s_r + 1 + head] != list(assistant):
+            if i == s_p + 1 and role(s_p) == "user" and role(s_r, resident) == "assistant":
+                # the client dropped this reply (it has no answer): the engine holds it, so it goes back where the client's history skips it
+                e_d = min(resident.index(im_end, s_r) + 2, n_r) if im_end in resident[s_r:] else n_r
+                turn = resident[s_r:e_d]
+                prompt = prompt[:s_p] + turn + prompt[s_p:]
+                dropped += 1
+                n_p = len(prompt)                     # the prompt grew: where() and the "it ran out" check read the new length
+                i, j, run, spliced = s_p + len(turn), e_d, s_p + len(turn), True
+                continue
             held = role(s_r, resident)
             return src, f"they part at {where(i)}, in a {role(s_p)} turn" + (f" where the engine holds a {held} turn" if held != role(s_p) else "")
         try:
