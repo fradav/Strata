@@ -95,6 +95,12 @@ def engine_reads_pictures(exe: str | None, cfg: dict | None = None) -> bool:
     return str((features(exe, cfg) or {}).get("vision")) == "1"
 
 
+def engine_has_lora(exe: str | None, cfg: dict | None = None) -> bool:
+    """The standalone engine takes the output.weight adapters (`--features`: lora=1, issue #8232).  An engine older than
+    the flag (0.1.75.1 ends the start with "unknown option --lora") and one that cannot be asked: False."""
+    return str((features(exe, cfg) or {}).get("lora")) == "1"
+
+
 def _model_of(args: list) -> str | None:
     from strata_control import qwen4_family
     return qwen4_family.model_arg(args)                  # --model (a .strata build) or --native (the GGUF build's trunk view)
@@ -290,6 +296,7 @@ def strata_engine_args(cfg: dict, exe: str | None = None, *, announce: bool = Tr
     build = qwen4_family.build_of_model_name(cfg.get("model_name")) or qwen4_family.build_of_file(qwen4_family.model_arg(args)) or qwen4_family.DEFAULT_BUILD
     wants_pictures = "--vision" in args
     pictures_ok = bool(wants_pictures and qwen4_family.vision_ready(build, cfg.get("backend")) and engine_reads_pictures(exe, cfg))
+    lora_ok = engine_has_lora(exe, cfg)          # the adapters of #8232: asked of the engine itself, never assumed from the version
     if wants_pictures and not pictures_ok and announce:
         print(f"[strata] {NO_IMAGES_NOTE}", flush=True)                 # the model loads and answers text: one line, never a refused start
     known = {k: v for k, v in qwen4_family.STRATA_SERVE_FLAGS.items()
@@ -298,7 +305,8 @@ def strata_engine_args(cfg: dict, exe: str | None = None, *, announce: bool = Tr
              or (k == "--ram-reserve-mib" and qwen4_family.ram_reserve_flag_ready())
              or (k == qwen4_family.VISION_RESERVE_FLAG and pictures_ok and str(cfg.get("backend") or "cuda").lower() == "cuda" and qwen4_family.engine_has("vision"))      # the person's own value; CUDA only (a Mac never gets it)
              or (k == qwen4_family.STRATA_KV_FLAG and qwen4_family.strata_kv_flag_ready() and qwen4_family.kv_flag_wanted(cfg.get("backend")))      # --kv only when the host takes it and this is not a Mac (Metal ignores it)
-             or (k in qwen4_family.STRATA_VISION_FLAGS and pictures_ok)}      # --vision FILE only when the table says so AND the engine says vision=1 to `--features` (an older engine exits 2: no pictures, never a failed start)
+             or (k in qwen4_family.STRATA_VISION_FLAGS and pictures_ok)      # --vision FILE only when the table says so AND the engine says vision=1 to `--features` (an older engine exits 2: no pictures, never a failed start)
+             or (k in qwen4_family.STRATA_LORA_FLAGS and lora_ok)}      # --lora FILE only when the engine says lora=1 (a released engine exits 2: the model runs without its adapter, never a failed start)
     while i < len(args):
         a = args[i]
         if a in known:

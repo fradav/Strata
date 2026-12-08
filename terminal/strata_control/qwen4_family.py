@@ -1212,7 +1212,15 @@ RAM_RESERVE_DEFAULT_PROFILE = "work"               # the app's own default of th
 #: Does the engine take the flag yet?  False until INT merges ELASTIC's commit: while False NOTHING is added to any engine argv (the engines end an unknown flag with exit 2).
 STRATA_BUILD_FLAG_READY["ram_reserve"] = False
 STRATA_SERVE_FLAGS["--ram-reserve-mib"] = 1
-STRATA_SERVE_GATED = (*STRATA_SERVE_GATED, "--ram-reserve-mib")
+#: the output.weight adapters of #8232 (--lora FILE, --lora-scaled FILE:SCALE[,FILE:SCALE...]): the engine adds
+#: s B (A x) to the logits before the pick; without them in this table the launcher drops the flag with a note.
+STRATA_SERVE_FLAGS["--lora"] = 1
+STRATA_SERVE_FLAGS["--lora-scaled"] = 1
+#: The two adapter flags of #8232.  Gated like --vision: passed only to an engine that answers `lora=1` to `--features`,
+#: so a rollback to a released engine (0.1.75.1: "unknown option --lora", exit 2) drops them with a note instead of
+#: refusing the start.  The profiles keep their --lora either way.
+STRATA_LORA_FLAGS = ("--lora", "--lora-scaled")
+STRATA_SERVE_GATED = (*STRATA_SERVE_GATED, "--ram-reserve-mib", *STRATA_LORA_FLAGS)
 VISION_RESERVE_FLAG = "--vision-reserve-mib"           # 0.1.75 and newer (ENGINE_FEATURE_MIN["vision"]): VRAM kept free of experts for the picture reader (-1 auto: its weights + one picture; 0 nothing, the reader goes to the card at the first picture if it fits, else the CPU encoder)
 STRATA_SERVE_FLAGS[VISION_RESERVE_FLAG] = 1
 STRATA_SERVE_GATED = (*STRATA_SERVE_GATED, VISION_RESERVE_FLAG)         # passed only on CUDA, with pictures usable and an engine that has them (qwen4_kind.strata_engine_args); on a Mac it stays what it was: unknown to the table
