@@ -584,6 +584,11 @@ def sampling_defaults_from_config(cfg: dict) -> dict:
                 raise SystemExit(f"[strata] config sampling.experimental_speed_projection={value!r}: expected true or "
                                  "false (the default for requests that leave it out, when the engine has the vector)")
             out[key] = value
+        elif key == "lora":
+            if not isinstance(value, bool):
+                raise SystemExit(f"[strata] config sampling.lora={value!r}: expected true or false (the default for "
+                                 "requests that leave it out, when the engine has an adapter)")
+            out[key] = value
         elif key == "loop_passes":
             if not number or not math.isfinite(float(value)) or value != int(value) or int(value) < 1:
                 raise SystemExit(f"[strata] config sampling.loop_passes={value!r}: expected an integer >= 1")
@@ -595,11 +600,6 @@ def sampling_defaults_from_config(cfg: dict) -> dict:
         elif key == "loop_cd_thinking":
             if not isinstance(value, bool):
                 raise SystemExit(f"[strata] config sampling.loop_cd_thinking={value!r}: expected true or false")
-            out[key] = value
-        elif key == "lora":
-            if not isinstance(value, bool):
-                raise SystemExit(f"[strata] config sampling.lora={value!r}: expected true or false (the default for "
-                                 "requests that leave it out, when the engine has an adapter)")
             out[key] = value
         else:
             print(f"[strata] config sampling.{key}={value!r}: unknown key, ignored", flush=True)

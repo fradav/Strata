@@ -542,13 +542,11 @@ private:
         std::string b = "SPM1";
 #endif
         put_pod(b, id.model); put_pod(b, id.config);
+        put_pod(b, (uint8_t) ((e.cvec ? 1 : 0) | (e.lora ? 0 : 2)));   // bit 1: LoRA off
 #ifdef STRATA_WITH_LOOP
-        put_pod(b, (uint8_t) ((e.cvec ? 1 : 0) | (e.lora ? 0 : 2)));
         if (e.loop_key != 0) put_pod(b, e.loop_key);
-        put_pod(b, e.bytes);   // bit 1: LoRA off
-#else
-        put_pod(b, (uint8_t) ((e.cvec ? 1 : 0) | (e.lora ? 0 : 2))); put_pod(b, e.bytes);   // bit 1: LoRA off
 #endif
+        put_pod(b, e.bytes);
         put_ckpt(b, e.live);
         put_pod(b, (uint64_t) e.checkpoints.size());
         for (const auto& c : e.checkpoints) put_ckpt(b, c);
