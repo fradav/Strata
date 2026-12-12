@@ -1533,7 +1533,7 @@ class StrataEngine:
     @staticmethod
     def sampling_keys(sampling: dict, *, hy4: bool = False, inkling: bool = False, ling32: bool = False, split: bool = False, q4s: bool = False) -> str:
         if q4s:
-            # Qwen4's standalone engine (serve/qwen4_kind.py, qwen4_family.STRATA_GEN_KEYS): temperature, top_p, top_k (at most 64), min_p, the three penalties and their window, seed.  Never hold=, logprobs=, image=, the 
+            # Qwen4's standalone engine (serve/qwen4_kind.py, qwen4_family.STRATA_GEN_KEYS): temperature, top_p, top_k (at most 64), min_p, the three penalties and their window, seed, lora.  Never hold=, logprobs=, image=, the 
             # loop keys or any other: the engine answers `ERR unsupported key` (pen_from is added per continued leg by pen_from_key; thinking= is not needed: the template carries the level)
             keys = ""
             t = sampling.get("temperature")
@@ -1561,6 +1561,11 @@ class StrataEngine:
             seed = sampling.get("seed")
             if isinstance(seed, int) and not isinstance(seed, bool) and seed > 0:
                 keys += f" seed={seed}"
+            # "lora": false - the head adapter off for this request (an engine started with --lora reads the
+            # key; absent = on), the same rule projection_key applies to the engines that take the full keys.
+            lora = sampling.get("lora")
+            if isinstance(lora, bool):
+                keys += f" lora={int(lora)}"
             lp = sampling.get("loop_passes")                    # the Loop (only a request that reaches here with an engine that says loop_passes: see _run): 1 = the stock single pass
             if isinstance(lp, int) and not isinstance(lp, bool) and lp >= 1:
                 keys += f" loop_passes={lp}"
